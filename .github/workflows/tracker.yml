@@ -16,6 +16,7 @@ on:
         type: choice
         options:
           - tick
+          - poll-and-report
           - report
           - stats-email
           - poll
@@ -79,6 +80,10 @@ jobs:
           case "${ACTION}" in
             tick)
               python main.py --config config.ci.json tick
+              ;;
+            poll-and-report)
+              python main.py --config config.ci.json poll
+              python main.py --config config.ci.json report --force
               ;;
             report)
               python main.py --config config.ci.json report --force
