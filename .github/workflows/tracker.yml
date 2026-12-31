@@ -1,12 +1,7 @@
 name: Pinnacle Odds Tracker
 
 on:
-  schedule:
-    # All times are UTC (MSK = UTC+3). Total: 46 runs/day (~1,380 min/month < 2,000 free min/month)
-    - cron: '54 0-5 * * *'       # 03:54-08:54 MSK (night hourly stats-only)
-    - cron: '55 6-13 * * *'      # 09:55-16:55 MSK (09:55 morning stats email + daytime hourly)
-    - cron: '25,55 14-23 * * *'  # 17:25-02:55 MSK (30m + hourly :55 chart reports 19:55-02:55)
-    - cron: '10,40 17-22 * * *'  # 20:10-01:40 MSK (15m peak pre-tipoff polling)
+  # Triggered externally via cron-job.org calling workflow_dispatch (action=tick)
   workflow_dispatch:
     inputs:
       action:
