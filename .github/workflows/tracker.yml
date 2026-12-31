@@ -1,0 +1,120 @@
+name: Pinnacle Odds Tracker
+
+on:
+  schedule:
+    # All times are UTC (MSK = UTC+3). Total: 46 runs/day (~1,380 min/month < 2,000 free min/month)
+    - cron: '54 0-5 * * *'       # 03:54-08:54 MSK (night hourly stats-only)
+    - cron: '55 6-13 * * *'      # 09:55-16:55 MSK (09:55 morning stats email + daytime hourly)
+    - cron: '25,55 14-23 * * *'  # 17:25-02:55 MSK (30m + hourly :55 chart reports 19:55-02:55)
+    - cron: '10,40 17-22 * * *'  # 20:10-01:40 MSK (15m peak pre-tipoff polling)
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Command to run'
+        required: true
+        default: 'tick'
+        type: choice
+        options:
+          - tick
+          - report
+          - stats-email
+          - poll
+          - status
+
+permissions:
+  contents: write
+
+concurrency:
+  group: odds-tracker-run
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore SQLite database from data branch
+        id: restore
+        shell: bash
+        run: |
+          mkdir -p data
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch --depth=1 origin data
+            if git show origin/data:data/odds_tracker.db > data/odds_tracker.db 2>/dev/null; then
+              echo "Restored data/odds_tracker.db from origin/data"
+              BEFORE_HASH=$(sha256sum data/odds_tracker.db | awk '{print $1}')
+            else
+              rm -f data/odds_tracker.db
+              BEFORE_HASH="none"
+            fi
+          else
+            echo "No data branch yet; starting fresh DB."
+            BEFORE_HASH="none"
+          fi
+          echo "before_hash=${BEFORE_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tracker
+        env:
+          PINNFEED_KEY: ${{ secrets.PINNFEED_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM || secrets.SMTP_USER }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: |
+          ACTION="${{ github.event_name == 'workflow_dispatch' && inputs.action || 'tick' }}"
+          echo "Executing action: ${ACTION}"
+          case "${ACTION}" in
+            tick)
+              python main.py --config config.ci.json tick
+              ;;
+            report)
+              python main.py --config config.ci.json report --force
+              ;;
+            stats-email)
+              python main.py --config config.ci.json stats-email --force
+              ;;
+            poll)
+              python main.py --config config.ci.json poll
+              ;;
+            status)
+              python main.py --config config.ci.json status
+              ;;
+          esac
+
+      - name: Persist SQLite database to data branch
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -f data/odds_tracker.db ]; then
+            echo "No database file to save."
+            exit 0
+          fi
+          AFTER_HASH=$(sha256sum data/odds_tracker.db | awk '{print $1}')
+          if [ "${AFTER_HASH}" = "${{ steps.restore.outputs.before_hash }}" ]; then
+            echo "Database unchanged; skipping push."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp data/odds_tracker.db /tmp/odds_tracker.db
+          git checkout --orphan data-state
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          git clean -fd
+          mkdir -p data
+          mv /tmp/odds_tracker.db data/odds_tracker.db
+          git add -f data/odds_tracker.db
+          git commit -m "chore: update odds_tracker.db ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          git push --force origin HEAD:refs/heads/data

@@ -1,0 +1,19 @@
+# Secrets & local configs
+key.txt
+config.json
+
+# Runtime state & outputs
+data/
+reports/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# OS files
+.DS_Store
+Thumbs.db
