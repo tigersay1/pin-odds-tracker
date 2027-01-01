@@ -480,7 +480,9 @@ def cmd_stats_email(config: AppConfig, force: bool = False, no_email: bool = Fal
     except Exception as exc:
         logger.warning("Could not fetch PinnFeed in-plan sports for stats email: %s", exc)
 
-    forecast_text = format_sport_forecast_text(sport_forecast, cutoff_msk, in_plan_sports)
+    forecast_text = format_sport_forecast_text(
+        sport_forecast, cutoff_msk, in_plan_sports, generated_at_msk=dt_msk
+    )
     forecast_block = (forecast_text + "\n\n") if forecast_text else ""
 
     subject = build_stats_email_subject(dt_msk, total_completed)

@@ -4,7 +4,7 @@ import html
 import logging
 import smtplib
 import ssl
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from email.utils import make_msgid
 from pathlib import Path
@@ -253,36 +253,42 @@ def format_sport_forecast_text(
     sport_forecast: Optional[List[Dict[str, Any]]],
     cutoff_msk: Optional[datetime],
     in_plan_sports: Optional[List[str]] = None,
+    generated_at_msk: Optional[datetime] = None,
 ) -> str:
     if not sport_forecast or cutoff_msk is None:
         return ""
     active = set(in_plan_sports or [])
-    cutoff_str = cutoff_msk.strftime("%d.%m %H:%M МСК")
+    if generated_at_msk is not None:
+        until_24h_str = (generated_at_msk + timedelta(hours=24)).strftime("%d.%m %H:%M МСК")
+    else:
+        until_24h_str = "ближайшие 24 ч"
     top_candidates = [
-        r["sport"] for r in sport_forecast if r["sport"] != "other" and r["count_before_cutoff"] > 0
+        r["sport"] for r in sport_forecast if r["sport"] != "other" and r["count_next_24h"] > 0
     ][:2]
     lines: List[str] = [
-        "Виды спорта на Chainlink до {} (рекомендация для PinnFeed):".format(cutoff_str)
+        "Виды спорта на Chainlink на ближайшие 24 ч до {} (рекомендация для PinnFeed):".format(
+            until_24h_str
+        )
     ]
     if top_candidates:
         if active and set(top_candidates).issubset(active):
-            lines.append("Рекомендуемые топ-2: {} (уже включены в PinnFeed)".format(", ".join(top_candidates)))
+            lines.append("Рекомендуемые топ-2 (за 24 ч): {} (уже включены в PinnFeed)".format(", ".join(top_candidates)))
         else:
             lines.append(
-                "Рекомендуемые топ-2: {} (сейчас включены: {})".format(
+                "Рекомендуемые топ-2 (за 24 ч): {} (сейчас включены: {})".format(
                     ", ".join(top_candidates), ", ".join(sorted(active)) if active else "—"
                 )
             )
     for row in sport_forecast:
         mark = " [ВКЛ]" if row["sport"] in active else ""
         lines.append(
-            "  - {}{}: {} до {} ({}) | за 24ч: {}".format(
+            "  - {}{}: {} за 24 ч ({}) | до {}: {}".format(
                 row["sport"],
                 mark,
-                row["count_before_cutoff"],
-                cutoff_msk.strftime("%H:%M"),
-                _format_leagues_map(row.get("leagues_before_cutoff") or {}),
                 row["count_next_24h"],
+                _format_leagues_map(row.get("leagues_24h") or {}),
+                cutoff_msk.strftime("%H:%M"),
+                row["count_before_cutoff"],
             )
         )
     return "\n".join(lines)
@@ -303,20 +309,22 @@ def build_stats_html_report(
     forecast_section = ""
     if sport_forecast and cutoff_msk is not None:
         active = set(in_plan_sports or [])
-        cutoff_str = html.escape(cutoff_msk.strftime("%d.%m %H:%M МСК"))
+        until_24h_str = html.escape(
+            (generated_at_msk + timedelta(hours=24)).strftime("%d.%m %H:%M МСК")
+        )
         top_candidates = [
-            r["sport"] for r in sport_forecast if r["sport"] != "other" and r["count_before_cutoff"] > 0
+            r["sport"] for r in sport_forecast if r["sport"] != "other" and r["count_next_24h"] > 0
         ][:2]
         if top_candidates:
             if active and set(top_candidates).issubset(active):
                 rec_html = (
                     '<div style="color:#4ade80;font-size:13.5px;margin-top:6px;">'
-                    "Топ-2 на сегодня: <b>{}</b> — уже включены в PinnFeed ✅</div>"
+                    "Топ-2 на ближайшие 24 ч: <b>{}</b> — уже включены в PinnFeed ✅</div>"
                 ).format(html.escape(", ".join(top_candidates)))
             else:
                 rec_html = (
                     '<div style="color:#facc15;font-size:13.5px;margin-top:6px;">'
-                    "Рекомендуется выбрать в PinnFeed: <b>{}</b> (сейчас включены: {})</div>"
+                    "Рекомендуется выбрать в PinnFeed (за 24 ч): <b>{}</b> (сейчас включены: {})</div>"
                 ).format(
                     html.escape(", ".join(top_candidates)),
                     html.escape(", ".join(sorted(active)) if active else "—"),
@@ -347,30 +355,29 @@ def build_stats_html_report(
                     row_bg,
                     "#38bdf8" if is_top else "#e2e8f0",
                     html.escape(sport_name),
-                    int(row["count_before_cutoff"]),
-                    html.escape(_format_leagues_map(row.get("leagues_before_cutoff") or {})),
                     int(row["count_next_24h"]),
+                    html.escape(_format_leagues_map(row.get("leagues_24h") or {})),
+                    int(row["count_before_cutoff"]),
                     status_html,
                 )
             )
         forecast_section = (
             '<div style="margin-top:16px;padding:14px 16px;background:#1e293b;border-radius:8px;border:1px solid #334155;">'
             '<h3 style="margin:0;color:#f8fafc;font-size:15px;">'
-            "Виды спорта на Chainlink до {} (выбор 2 видов для PinnFeed)</h3>"
+            "Виды спорта на Chainlink на ближайшие 24 ч (до {})</h3>"
             "{}"
             '<table style="width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px;">'
             '<thead><tr style="background:#0f172a;color:#94a3b8;text-align:left;">'
             '<th style="padding:8px 10px;border-bottom:1px solid #334155;">Вид спорта (PinnFeed)</th>'
+            '<th style="padding:8px 8px;border-bottom:1px solid #334155;text-align:right;">За 24 ч</th>'
+            '<th style="padding:8px 10px;border-bottom:1px solid #334155;">Лиги (за 24 ч)</th>'
             '<th style="padding:8px 8px;border-bottom:1px solid #334155;text-align:right;">До {} МСК</th>'
-            '<th style="padding:8px 10px;border-bottom:1px solid #334155;">Лиги (до {})</th>'
-            '<th style="padding:8px 8px;border-bottom:1px solid #334155;text-align:right;">Всего за 24 ч</th>'
             '<th style="padding:8px 10px;border-bottom:1px solid #334155;text-align:center;">Статус в PinnFeed</th>'
             "</tr></thead>"
             "<tbody>{}</tbody></table></div>"
         ).format(
-            cutoff_str,
+            until_24h_str,
             rec_html,
-            html.escape(cutoff_msk.strftime("%H:%M")),
             html.escape(cutoff_msk.strftime("%H:%M")),
             "".join(fc_rows),
         )

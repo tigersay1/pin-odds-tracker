@@ -251,6 +251,6 @@ def summarize_sports_before_cutoff(
 
     rows = sorted(
         buckets.values(),
-        key=lambda r: (-r["count_before_cutoff"], -r["count_next_24h"], r["sport"]),
+        key=lambda r: (-r["count_next_24h"], -r["count_before_cutoff"], r["sport"]),
     )
     return rows, cutoff_msk

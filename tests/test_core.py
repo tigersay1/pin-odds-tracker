@@ -707,18 +707,25 @@ class TestScheduler(unittest.TestCase):
             {"pinnfeed_sport": "basketball", "league": "MBB", "start_time_utc": "2027-01-01T18:00:00Z"},  # 21:00 MSK (01.01)
             {"pinnfeed_sport": "basketball", "league": "MBB", "start_time_utc": "2027-01-01T19:00:00Z"},  # 22:00 MSK (01.01)
             {"pinnfeed_sport": "hockey", "league": "NHL", "start_time_utc": "2027-01-01T20:00:00Z"},      # 23:00 MSK (01.01)
-            {"pinnfeed_sport": "hockey", "league": "NHL", "start_time_utc": "2027-01-02T01:00:00Z"},      # 04:00 MSK (02.01) -> after 03:00!
+            {"pinnfeed_sport": "hockey", "league": "NHL", "start_time_utc": "2027-01-02T01:00:00Z"},      # 04:00 MSK (02.01) -> after 03:00, inside 24h!
+            {"pinnfeed_sport": "hockey", "league": "NHL", "start_time_utc": "2027-01-02T03:00:00Z"},      # 06:00 MSK (02.01) -> after 03:00, inside 24h!
             {"pinnfeed_sport": "american-football", "league": "CFB", "start_time_utc": "2027-01-01T22:00:00Z"},  # 01:00 MSK (02.01)
+            {"pinnfeed_sport": "american-football", "league": "CFB", "start_time_utc": "2027-01-01T23:00:00Z"},  # 02:00 MSK (02.01)
             {"pinnfeed_sport": "soccer", "league": "EPL", "start_time_utc": "2027-01-01T06:00:00Z"},      # 09:00 MSK -> already started
+            {"pinnfeed_sport": "baseball", "league": "MLB", "start_time_utc": "2027-01-02T12:00:00Z"},    # 15:00 MSK (02.01) -> > 24h away, excluded
         ]
         dt_morning = datetime(2027, 1, 1, 9, 55, tzinfo=MSK)
         rows, cutoff = summarize_sports_before_cutoff(matchups, dt_morning, cutoff_hour_msk=3)
         self.assertEqual(cutoff, datetime(2027, 1, 2, 3, 0, tzinfo=MSK))
+        # Ranked primarily by count_next_24h: basketball(3), hockey(3, 1 before 03:00), american-football(2)
         self.assertEqual([r["sport"] for r in rows], ["basketball", "hockey", "american-football"])
+        self.assertEqual(rows[0]["count_next_24h"], 3)
         self.assertEqual(rows[0]["count_before_cutoff"], 3)
-        self.assertEqual(rows[0]["leagues_before_cutoff"], {"NBA": 1, "MBB": 2})
+        self.assertEqual(rows[0]["leagues_24h"], {"NBA": 1, "MBB": 2})
+        self.assertEqual(rows[1]["count_next_24h"], 3)
         self.assertEqual(rows[1]["count_before_cutoff"], 1)
-        self.assertEqual(rows[1]["count_next_24h"], 2)  # includes 04:00 MSK game -> breaks tie over american-football
+        self.assertEqual(rows[2]["count_next_24h"], 2)
+        self.assertEqual(rows[2]["count_before_cutoff"], 2)
 
         # Late night at 01:30 MSK -> cutoff is SAME day 03:00 MSK
         dt_late = datetime(2027, 1, 2, 1, 30, tzinfo=MSK)
@@ -726,14 +733,15 @@ class TestScheduler(unittest.TestCase):
         self.assertEqual(cutoff_late, datetime(2027, 1, 2, 3, 0, tzinfo=MSK))
         self.assertEqual(rows_late[0]["sport"], "hockey")
         self.assertEqual(rows_late[0]["count_before_cutoff"], 0)
-        self.assertEqual(rows_late[0]["count_next_24h"], 1)
+        self.assertEqual(rows_late[0]["count_next_24h"], 2)
 
-        # Verify HTML block highlights Top-2 and shows current PinnFeed status
+        # Verify HTML block highlights Top-2 by 24h count and shows current PinnFeed status
         html_body = build_stats_html_report(
             [], [], dt_morning, total_completed=0, resolved_now=0,
             sport_forecast=rows, cutoff_msk=cutoff, in_plan_sports=["basketball", "american-football"],
         )
-        self.assertIn("Рекомендуется выбрать в PinnFeed", html_body)
+        self.assertIn("на ближайшие 24 ч", html_body)
+        self.assertIn("Рекомендуется выбрать в PinnFeed (за 24 ч)", html_body)
         self.assertIn("basketball, hockey", html_body)
         self.assertIn("✅ Включён", html_body)
 
