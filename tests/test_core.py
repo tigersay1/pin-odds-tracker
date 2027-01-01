@@ -33,7 +33,7 @@ from src.scheduler import (
     should_send_daily_stats_now,
     should_send_hourly_report_now,
 )
-from src.stats import compute_hypothesis_report, format_stats_table
+from src.stats import compute_hypothesis_report, format_stats_table, has_meaningful_move
 
 
 class TestConfigHelpers(unittest.TestCase):
@@ -656,8 +656,34 @@ class TestScheduler(unittest.TestCase):
         self.assertIn("01.01.2027", subj)
         html_body = build_stats_html_report(buckets, [mov], now, total_completed=1, resolved_now=1)
         self.assertIn("Утренняя статистика гипотезы", html_body)
+        self.assertIn("последние 30 ч", html_body)
         self.assertIn("Thunder", html_body)
         self.assertIn("WIN", html_body)
+
+        # Zero-movement event excluded from stats 'all (moved)' and rendered with '—' at bottom
+        ev_flat = dict(ev, chainlink_id="s_flat", home_short="FlatHome", away_short="FlatAway", winner_side="home")
+        snaps_flat = [
+            {"captured_at_utc": "2026-12-30T18:00:00Z", "market_type": "moneyline", "home_decimal": 1.90, "away_decimal": 1.95, "home_fair_prob": 0.506, "away_fair_prob": 0.494},
+            {"captured_at_utc": "2026-12-30T23:00:00Z", "market_type": "moneyline", "home_decimal": 1.90, "away_decimal": 1.95, "home_fair_prob": 0.506, "away_fair_prob": 0.494},
+        ]
+        mov_flat = compute_event_movement(ev_flat, snaps_flat)
+        self.assertFalse(has_meaningful_move(mov_flat))
+        self.assertTrue(has_meaningful_move(mov))
+
+        buckets_mixed = compute_hypothesis_report([mov_flat, mov], min_drop=0.05)
+        self.assertEqual(buckets_mixed[0].label, "all (moved)")
+        self.assertEqual(buckets_mixed[0].total, 1)
+
+        ordered = sorted(sort_movements([mov_flat, mov]), key=lambda m: 0 if has_meaningful_move(m) else 1)
+        self.assertEqual([m.chainlink_id for m in ordered], ["s1", "s_flat"])
+        html_mixed = build_stats_html_report(buckets_mixed, ordered, now, total_completed=1, resolved_now=2)
+        self.assertLess(html_mixed.index("Thunder"), html_mixed.index("FlatHome"))
+        self.assertNotIn("FlatHome</td><td style=\"padding:7px 8px;border-bottom:1px solid #334155;text-align:center;color:#4ade80", html_mixed)
+        # Ensure flat row shows '—' instead of FlatHome in the side column
+        self.assertIn(">FlatAway @ FlatHome</td>", html_mixed)
+        flat_slice = html_mixed[html_mixed.index("FlatAway @ FlatHome"):html_mixed.index("</tr>", html_mixed.index("FlatAway @ FlatHome"))]
+        self.assertNotIn("WIN", flat_slice)
+        self.assertNotIn("LOSS", flat_slice)
 
         cfg = AppConfig(
             smtp_host="smtp.example.com",

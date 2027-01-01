@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from .config import MSK, AppConfig, parse_iso_utc
 from .metrics import EventMovement, format_spread
-from .stats import BucketStats
+from .stats import BucketStats, has_meaningful_move
 
 logger = logging.getLogger(__name__)
 
@@ -435,13 +435,20 @@ def build_stats_html_report(
             if (mov.away_score is not None and mov.home_score is not None)
             else "—"
         )
-        if mov.winner_side == "push":
+        if not has_meaningful_move(mov):
+            side_text = "—"
+            res_text, res_color = "—", "#94a3b8"
+        elif mov.winner_side == "push":
+            side_text = mov.best_side_label
             res_text, res_color = "PUSH", "#facc15"
         elif mov.winner_side == mov.best_side:
+            side_text = mov.best_side_label
             res_text, res_color = "WIN", "#4ade80"
         elif mov.winner_side is not None:
+            side_text = mov.best_side_label
             res_text, res_color = "LOSS", "#f87171"
         else:
+            side_text = mov.best_side_label
             res_text, res_color = "—", "#94a3b8"
         recent_rows.append(
             "<tr>"
@@ -459,7 +466,7 @@ def build_stats_html_report(
                 html.escape(mkt),
                 html.escape(score),
                 html.escape(mov.headline),
-                html.escape(mov.best_side_label),
+                html.escape(side_text),
                 res_color,
                 res_text,
             )
@@ -468,7 +475,7 @@ def build_stats_html_report(
     recent_section = ""
     if recent_rows:
         recent_section = (
-            '<h3 style="margin:24px 0 8px 0;color:#f8fafc;">Недавно завершённые матчи (последние 36 ч)</h3>'
+            '<h3 style="margin:24px 0 8px 0;color:#f8fafc;">Недавно завершённые матчи (последние 30 ч)</h3>'
             '<table style="width:100%;border-collapse:collapse;font-size:12.5px;background:#1e293b;border-radius:8px;overflow:hidden;">'
             "<thead><tr style=\"background:#0f172a;color:#94a3b8;text-align:left;\">"
             '<th style="padding:9px 10px;border-bottom:1px solid #334155;">Лига</th>'
@@ -483,7 +490,7 @@ def build_stats_html_report(
         ).format("".join(recent_rows))
     else:
         recent_section = (
-            '<p style="color:#94a3b8;margin-top:20px;">За последние 36 часов новых завершённых матчей с ≥ 2 замерами нет.</p>'
+            '<p style="color:#94a3b8;margin-top:20px;">За последние 30 часов новых завершённых матчей с ≥ 2 замерами нет.</p>'
         )
 
     return (
@@ -494,7 +501,7 @@ def build_stats_html_report(
         'font-family:Segoe UI,Arial,sans-serif;">'
         '<div style="max-width:1200px;margin:0 auto;">'
         '<h2 style="margin:0 0 6px 0;color:#f8fafc;">Утренняя статистика гипотезы (Pinnacle / Chainlink)</h2>'
-        '<div style="color:#94a3b8;font-size:14px;">{} &bull; Всего завершённых матчей (≥ 2 замеров): {} &bull; '
+        '<div style="color:#94a3b8;font-size:14px;">{} &bull; Всего завершённых матчей с движением (≥ 2 замеров): {} &bull; '
         "Подтянуто результатов сейчас: {}</div>"
         "{}"
         '<table style="width:100%;border-collapse:collapse;margin-top:16px;font-size:12.5px;'

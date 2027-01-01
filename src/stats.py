@@ -120,11 +120,17 @@ def evaluate_bucket(label: str, items: List[EventMovement]) -> BucketStats:
     )
 
 
+def has_meaningful_move(m: EventMovement) -> bool:
+    """Return True if the event had any decimal drop (> 0) or spread shift."""
+    return bool(m.spread_shifted or m.best_dec_drop > 1e-6)
+
+
 def compute_hypothesis_report(
     movements: List[EventMovement], min_drop: float = 0.05
 ) -> List[BucketStats]:
+    moved_only = [m for m in movements if has_meaningful_move(m)]
     buckets: List[Tuple[str, List[EventMovement]]] = [
-        ("all", movements),
+        ("all (moved)", moved_only),
         ("drop >= {:.2f}".format(min_drop), [m for m in movements if m.best_dec_drop >= min_drop]),
     ]
     for thr in (0.05, 0.10, 0.15, 0.20, 0.30):

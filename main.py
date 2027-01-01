@@ -41,7 +41,7 @@ from src.scheduler import (
     should_send_daily_stats_now,
     should_send_hourly_report_now,
 )
-from src.stats import run_stats_from_db
+from src.stats import has_meaningful_move, run_stats_from_db
 
 logger = logging.getLogger("odds_tracker")
 
@@ -447,13 +447,17 @@ def cmd_stats_email(config: AppConfig, force: bool = False, no_email: bool = Fal
         buckets, stats_table = run_stats_from_db(db, min_drop=config.daily_stats_min_drop)
         total_completed = buckets[0].total if buckets else 0
 
-        since_iso = to_iso_utc(now_utc() - timedelta(hours=36))
+        since_iso = to_iso_utc(now_utc() - timedelta(hours=30))
         recent_pairs = db.get_recent_completed_events_with_snapshots(since_iso, min_snapshots=2)
         recent_movements: List[EventMovement] = []
         for ev, snaps in recent_pairs:
             m = compute_event_movement(ev, snaps)
             if m is not None:
                 recent_movements.append(m)
+        recent_movements = sorted(
+            sort_movements(recent_movements),
+            key=lambda m: 0 if has_meaningful_move(m) else 1,
+        )
         fallback_in_plan = db.get_last_in_plan_sports()
 
     sport_forecast: List[Dict[str, Any]] = []
@@ -482,7 +486,7 @@ def cmd_stats_email(config: AppConfig, force: bool = False, no_email: bool = Fal
     subject = build_stats_email_subject(dt_msk, total_completed)
     plain_text = (
         "Утренняя статистика гипотезы Pinnacle / Chainlink — {}\n"
-        "Всего завершённых матчей (>= 2 замеров): {} | Подтянуто сейчас: {}\n\n"
+        "Всего завершённых матчей с движением (>= 2 замеров): {} | Подтянуто сейчас: {}\n\n"
         "{}{}\n"
     ).format(
         dt_msk.strftime("%d.%m.%Y %H:%M МСК"),
