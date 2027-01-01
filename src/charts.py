@@ -124,12 +124,14 @@ def _plot_single_event(ax: Any, rank: int, mov: EventMovement) -> None:
     # Right axis for spread line movement or difference vs Chainlink
     lines_raw = [s.get("pinnacle_line") for s in mov.snapshots]
     valid_lines = [float(v) for v in lines_raw if v is not None]
+    cl_lines_raw = [s.get("chainlink_line") for s in mov.snapshots]
+    valid_cl_lines = [float(v) for v in cl_lines_raw if v is not None]
     show_line_axis = False
     if mov.market_type == "spread" and valid_lines:
         cl_diff = mov.chainlink_spread is not None and any(
             abs(v - mov.chainlink_spread) > 1e-6 for v in valid_lines
         )
-        if mov.spread_shifted or cl_diff:
+        if mov.spread_shifted or cl_diff or mov.chainlink_spread_shifted:
             show_line_axis = True
 
     legend_handles, legend_labels = ax.get_legend_handles_labels()
@@ -151,20 +153,46 @@ def _plot_single_event(ax: Any, rank: int, mov: EventMovement) -> None:
         )[0]
         legend_handles.append(h_pin)
         legend_labels.append("Фора Pin (H)")
-        if mov.chainlink_spread is not None:
+        all_line_vals = list(line_ys)
+        cl_step_needed = len({round(v, 4) for v in valid_cl_lines}) >= 2
+        if cl_step_needed:
+            cl_xs = [xs[i] for i, v in enumerate(cl_lines_raw) if v is not None]
+            cl_ys = [float(v) for v in cl_lines_raw if v is not None]
+            cl_label = "Chainlink {}→{}".format(
+                format_spread(cl_ys[0]), format_spread(cl_ys[-1])
+            )
+            h_cl = ax2.step(
+                cl_xs,
+                cl_ys,
+                where="post",
+                color=CL_LINE_COLOR,
+                linestyle=":",
+                linewidth=1.8,
+                label=cl_label,
+            )[0]
+            legend_handles.append(h_cl)
+            legend_labels.append(cl_label)
+            all_line_vals.extend(cl_ys)
+        elif mov.chainlink_spread is not None:
+            cl_label = (
+                "Chainlink {}→{}".format(
+                    format_spread(mov.initial_chainlink_spread),
+                    format_spread(mov.chainlink_spread),
+                )
+                if mov.chainlink_spread_shifted
+                else "Chainlink {}".format(format_spread(mov.chainlink_spread))
+            )
             h_cl = ax2.axhline(
                 mov.chainlink_spread,
                 color=CL_LINE_COLOR,
                 linestyle=":",
                 linewidth=1.6,
-                label="Chainlink {}".format(format_spread(mov.chainlink_spread)),
+                label=cl_label,
             )
             legend_handles.append(h_cl)
-            legend_labels.append("Chainlink {}".format(format_spread(mov.chainlink_spread)))
-        ax2.set_ylabel("Фора Home", color=LINE_COLOR, fontsize=8)
-        all_line_vals = list(line_ys)
-        if mov.chainlink_spread is not None:
+            legend_labels.append(cl_label)
             all_line_vals.append(mov.chainlink_spread)
+        ax2.set_ylabel("Фора Home", color=LINE_COLOR, fontsize=8)
         lo, hi = min(all_line_vals), max(all_line_vals)
         pad = max(0.5, (hi - lo) * 0.35)
         ax2.set_ylim(lo - pad, hi + pad)

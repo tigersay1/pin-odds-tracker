@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS events (
     home_team TEXT,
     home_short TEXT,
     chainlink_spread REAL,
+    initial_chainlink_spread REAL,
     start_time_utc TEXT,
     start_time_ms INTEGER,
     first_seen_utc TEXT,
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS odds_snapshots (
     pinnfeed_as_of TEXT,
     market_type TEXT NOT NULL,
     pinnacle_line REAL,
+    chainlink_line REAL,
     line_diff_from_chainlink REAL,
     home_decimal REAL,
     away_decimal REAL,
@@ -100,6 +102,24 @@ class Database:
         }
         if "email_sent" not in cols:
             self.conn.execute("ALTER TABLE report_log ADD COLUMN email_sent INTEGER DEFAULT 0")
+
+        ev_cols = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(events)").fetchall()
+        }
+        if "initial_chainlink_spread" not in ev_cols:
+            self.conn.execute("ALTER TABLE events ADD COLUMN initial_chainlink_spread REAL")
+            self.conn.execute(
+                "UPDATE events SET initial_chainlink_spread = chainlink_spread "
+                "WHERE initial_chainlink_spread IS NULL AND chainlink_spread IS NOT NULL"
+            )
+
+        snap_cols = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(odds_snapshots)").fetchall()
+        }
+        if "chainlink_line" not in snap_cols:
+            self.conn.execute("ALTER TABLE odds_snapshots ADD COLUMN chainlink_line REAL")
         self.conn.commit()
 
     def close(self) -> None:
@@ -122,12 +142,12 @@ class Database:
             INSERT INTO events (
                 chainlink_id, game_id, league, pinnfeed_sport, market_type,
                 title, away_team, away_short, home_team, home_short,
-                chainlink_spread, start_time_utc, start_time_ms,
+                chainlink_spread, initial_chainlink_spread, start_time_utc, start_time_ms,
                 first_seen_utc, last_seen_utc, status
             ) VALUES (
                 :chainlink_id, :game_id, :league, :pinnfeed_sport, :market_type,
                 :title, :away_team, :away_short, :home_team, :home_short,
-                :chainlink_spread, :start_time_utc, :start_time_ms,
+                :chainlink_spread, :chainlink_spread, :start_time_utc, :start_time_ms,
                 :seen_utc, :seen_utc, :status
             )
             ON CONFLICT(chainlink_id) DO UPDATE SET
@@ -140,7 +160,8 @@ class Database:
                 away_short = excluded.away_short,
                 home_team = excluded.home_team,
                 home_short = excluded.home_short,
-                chainlink_spread = COALESCE(events.chainlink_spread, excluded.chainlink_spread),
+                chainlink_spread = COALESCE(excluded.chainlink_spread, events.chainlink_spread),
+                initial_chainlink_spread = COALESCE(events.initial_chainlink_spread, excluded.chainlink_spread),
                 start_time_utc = excluded.start_time_utc,
                 start_time_ms = excluded.start_time_ms,
                 last_seen_utc = excluded.last_seen_utc,
@@ -201,13 +222,13 @@ class Database:
             """
             INSERT INTO odds_snapshots (
                 chainlink_id, captured_at_utc, pinnfeed_as_of, market_type,
-                pinnacle_line, line_diff_from_chainlink,
+                pinnacle_line, chainlink_line, line_diff_from_chainlink,
                 home_decimal, away_decimal, draw_decimal,
                 home_fair_prob, away_fair_prob, draw_fair_prob,
                 margin, max_stake, market_updated_at
             ) VALUES (
                 :chainlink_id, :captured_at_utc, :pinnfeed_as_of, :market_type,
-                :pinnacle_line, :line_diff_from_chainlink,
+                :pinnacle_line, :chainlink_line, :line_diff_from_chainlink,
                 :home_decimal, :away_decimal, :draw_decimal,
                 :home_fair_prob, :away_fair_prob, :draw_fair_prob,
                 :margin, :max_stake, :market_updated_at
@@ -219,6 +240,7 @@ class Database:
                 "pinnfeed_as_of": snap.get("pinnfeed_as_of"),
                 "market_type": snap["market_type"],
                 "pinnacle_line": snap.get("pinnacle_line"),
+                "chainlink_line": snap.get("chainlink_line"),
                 "line_diff_from_chainlink": snap.get("line_diff_from_chainlink"),
                 "home_decimal": snap.get("home_decimal"),
                 "away_decimal": snap.get("away_decimal"),

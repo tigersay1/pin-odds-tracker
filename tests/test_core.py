@@ -403,6 +403,79 @@ class TestResultsStatsAndDb(unittest.TestCase):
                 db.log_report("2026-12-31_19", 6, False, tmp)
                 self.assertTrue(db.has_report_slot("2026-12-31_19"))
 
+    def test_chainlink_spread_updates_and_chart_step_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "cl_spread.db"
+            with Database(db_path) as db:
+                base_ev = {
+                    "chainlink_id": "ts1",
+                    "game_id": "ts1",
+                    "league": "MBB",
+                    "pinnfeed_sport": "basketball",
+                    "market_type": "spread",
+                    "title": "Team A @ Team B - ATS",
+                    "away_team": "Team A",
+                    "away_short": "A",
+                    "home_team": "Team B",
+                    "home_short": "B",
+                    "chainlink_spread": -8.5,
+                    "start_time_utc": "2027-01-01T20:00:00Z",
+                    "start_time_ms": 1798833600000,
+                    "status": "STATUS_SCHEDULED",
+                }
+                db.upsert_event(base_ev)
+                db.insert_snapshot(
+                    {
+                        "chainlink_id": "ts1",
+                        "captured_at_utc": "2027-01-01T10:00:00Z",
+                        "market_type": "spread",
+                        "pinnacle_line": -8.5,
+                        "chainlink_line": -8.5,
+                        "home_decimal": 1.91,
+                        "away_decimal": 1.95,
+                        "home_fair_prob": 0.505,
+                        "away_fair_prob": 0.495,
+                    }
+                )
+                # Site updates spread from -8.5 to -9.5
+                updated_ev = dict(base_ev, chainlink_spread=-9.5)
+                db.upsert_event(updated_ev)
+                db.insert_snapshot(
+                    {
+                        "chainlink_id": "ts1",
+                        "captured_at_utc": "2027-01-01T12:00:00Z",
+                        "market_type": "spread",
+                        "pinnacle_line": -9.5,
+                        "chainlink_line": -9.5,
+                        "home_decimal": 1.92,
+                        "away_decimal": 1.94,
+                        "home_fair_prob": 0.502,
+                        "away_fair_prob": 0.498,
+                    }
+                )
+
+                ev_row = dict(
+                    db.conn.execute("SELECT * FROM events WHERE chainlink_id = 'ts1'").fetchone()
+                )
+                self.assertAlmostEqual(ev_row["chainlink_spread"], -9.5)
+                self.assertAlmostEqual(ev_row["initial_chainlink_spread"], -8.5)
+                snaps = db.get_event_snapshots("ts1")
+                self.assertEqual([s["chainlink_line"] for s in snaps], [-8.5, -9.5])
+
+                mov = compute_event_movement(ev_row, snaps)
+                self.assertIsNotNone(mov)
+                self.assertTrue(mov.chainlink_spread_shifted)
+                self.assertAlmostEqual(mov.initial_chainlink_spread, -8.5)
+                self.assertAlmostEqual(mov.chainlink_spread, -9.5)
+                self.assertIn("-8.5→-9.5", mov.headline)
+
+                # Chart renders cleanly with both Pinnacle and Chainlink step lines
+                paths = generate_report_charts(
+                    [mov], Path(tmp), charts_per_sheet=4, generated_at_msk=datetime.now(MSK)
+                )
+                self.assertEqual(len(paths), 1)
+                self.assertTrue(paths[0].read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
 
 class TestMailer(unittest.TestCase):
     def test_html_report_and_inline_email_and_password_masking(self) -> None:

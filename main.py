@@ -247,6 +247,7 @@ def cmd_poll(config: AppConfig) -> int:
                         "pinnfeed_as_of": pinn_as_of_by_sport.get(sport),
                         "market_type": mkt["market_type"],
                         "pinnacle_line": pin_line,
+                        "chainlink_line": cl_spread,
                         "line_diff_from_chainlink": line_diff,
                         "home_decimal": home_dec,
                         "away_decimal": away_dec,
@@ -306,6 +307,18 @@ def cmd_report(
         if not force and db.has_report_slot(slot_hour_key):
             logger.info("Report slot %s already sent; skipping.", slot_hour_key)
             return 0
+
+        try:
+            fresh_cl = fetch_active_matchups(
+                window_hours=config.chainlink_window_hours,
+                apply_board_filter=config.apply_chainlink_board_filter,
+            )
+            seen_utc = to_iso_utc(now_utc())
+            for ev in fresh_cl:
+                db.upsert_event(ev, seen_utc=seen_utc)
+            logger.info("Refreshed %d Chainlink events before report.", len(fresh_cl))
+        except Exception as exc:
+            logger.warning("Could not refresh Chainlink spreads before report: %s", exc)
 
         events = db.get_upcoming_matched_events()
         unmatched = db.get_unmatched_upcoming_events()

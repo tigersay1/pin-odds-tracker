@@ -44,6 +44,8 @@ class EventMovement:
     spread_shifted: bool
     shift_side: Optional[str]
     sort_score: float
+    initial_chainlink_spread: Optional[float] = None
+    chainlink_spread_shifted: bool = False
     winner_side: Optional[str] = None
     home_score: Optional[int] = None
     away_score: Optional[int] = None
@@ -122,6 +124,23 @@ def compute_event_movement(
 
     cl_spread_raw = event_row.get("chainlink_spread")
     cl_spread = float(cl_spread_raw) if cl_spread_raw is not None else None
+    init_cl_raw = event_row.get("initial_chainlink_spread")
+    if init_cl_raw is not None:
+        initial_cl_spread: Optional[float] = float(init_cl_raw)
+    else:
+        snap_cl_vals = [
+            float(s["chainlink_line"])
+            for s in snapshots
+            if s.get("chainlink_line") is not None
+        ]
+        initial_cl_spread = snap_cl_vals[0] if snap_cl_vals else cl_spread
+    cl_spread_shifted = (
+        market_type == "spread"
+        and initial_cl_spread is not None
+        and cl_spread is not None
+        and abs(cl_spread - initial_cl_spread) > 1e-6
+    )
+
     first_line_raw = first_snap.get("pinnacle_line")
     curr_line_raw = last_snap.get("pinnacle_line")
     first_line = float(first_line_raw) if first_line_raw is not None else None
@@ -158,9 +177,18 @@ def compute_event_movement(
         sort_score = max(0.0, chosen.dec_drop)
 
     # Headline text
+    cl_display = (
+        "{}→{}".format(format_spread(initial_cl_spread), format_spread(cl_spread))
+        if cl_spread_shifted
+        else format_spread(cl_spread)
+    )
     if spread_shifted and curr_line is not None and first_line is not None:
         side_display = chosen.label
-        cl_part = " | Chainlink: {}".format(format_spread(cl_spread)) if cl_spread is not None else ""
+        cl_part = (
+            " | {}: {}".format("CL" if cl_spread_shifted else "Chainlink", cl_display)
+            if cl_spread is not None
+            else ""
+        )
         headline = "⚡ ФОРА: {} → {} ({}) | кэф: {:.2f} → {:.2f}{}".format(
             format_spread(first_line),
             format_spread(curr_line),
@@ -170,7 +198,11 @@ def compute_event_movement(
             cl_part,
         )
     elif len(snapshots) < 2:
-        cl_part = " | Chainlink: {}".format(format_spread(cl_spread)) if market_type == "spread" and cl_spread is not None else ""
+        cl_part = (
+            " | {}: {}".format("CL" if cl_spread_shifted else "Chainlink", cl_display)
+            if market_type == "spread" and cl_spread is not None
+            else ""
+        )
         headline = "1 замер — ожидание динамики | {}: {:.2f}{}".format(
             chosen.label, chosen.current_dec or 0.0, cl_part
         )
@@ -184,8 +216,11 @@ def compute_event_movement(
                 chosen.fair_prob_delta_pp,
             )
         cl_part = ""
-        if market_type == "spread" and cl_spread is not None and curr_line is not None and abs(curr_line - cl_spread) > 1e-6:
-            cl_part = " | фора Pin {} vs CL {}".format(format_spread(curr_line), format_spread(cl_spread))
+        if market_type == "spread" and cl_spread is not None and curr_line is not None:
+            if cl_spread_shifted:
+                cl_part = " | CL: {} | Pin {}".format(cl_display, format_spread(curr_line))
+            elif abs(curr_line - cl_spread) > 1e-6:
+                cl_part = " | фора Pin {} vs CL {}".format(format_spread(curr_line), format_spread(cl_spread))
         headline = "{} {}: {:.2f} → {:.2f} ({:+.2f}){}{}".format(
             arrow,
             chosen.label,
@@ -222,6 +257,8 @@ def compute_event_movement(
         spread_shifted=spread_shifted,
         shift_side=shift_side,
         sort_score=sort_score,
+        initial_chainlink_spread=initial_cl_spread,
+        chainlink_spread_shifted=cl_spread_shifted,
         winner_side=event_row.get("winner_side"),
         home_score=event_row.get("home_score"),
         away_score=event_row.get("away_score"),
