@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
 from .config import MSK, now_utc, parse_iso_utc, to_iso_utc
-
-logger = logging.getLogger(__name__)
 
 CHAINLINK_ACTIVE_URL = "https://chainlink.club602.com/api/matchups/active"
 
@@ -190,14 +187,15 @@ def fetch_active_matchups(
     return parsed
 
 
-def summarize_sports_before_cutoff(
+def summarize_upcoming_sports(
     matchups: List[Dict[str, Any]],
     dt_msk: datetime,
     cutoff_hour_msk: int = 3,
 ) -> Tuple[List[Dict[str, Any]], datetime]:
     """
-    Aggregate upcoming Chainlink matchups by PinnFeed sport before the next
-    `cutoff_hour_msk`:00 MSK (and also within the next 24 hours).
+    Aggregate upcoming Chainlink matchups by PinnFeed sport for the next 24 hours
+    (primary ranking key) and also track the subset before the next
+    `cutoff_hour_msk`:00 MSK.
     """
     dt_local = dt_msk.astimezone(MSK)
     if dt_local.hour >= cutoff_hour_msk:

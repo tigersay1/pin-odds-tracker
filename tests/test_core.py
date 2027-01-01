@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from src.chainlink import summarize_sports_before_cutoff
+from src.chainlink import summarize_upcoming_sports
 from src.charts import build_text_summary, generate_report_charts
 from src.config import MSK, AppConfig, is_in_report_window
 from src.db import Database
@@ -678,7 +678,6 @@ class TestScheduler(unittest.TestCase):
         self.assertEqual([m.chainlink_id for m in ordered], ["s1", "s_flat"])
         html_mixed = build_stats_html_report(buckets_mixed, ordered, now, total_completed=1, resolved_now=2)
         self.assertLess(html_mixed.index("Thunder"), html_mixed.index("FlatHome"))
-        self.assertNotIn("FlatHome</td><td style=\"padding:7px 8px;border-bottom:1px solid #334155;text-align:center;color:#4ade80", html_mixed)
         # Ensure flat row shows '—' instead of FlatHome in the side column
         self.assertIn(">FlatAway @ FlatHome</td>", html_mixed)
         flat_slice = html_mixed[html_mixed.index("FlatAway @ FlatHome"):html_mixed.index("</tr>", html_mixed.index("FlatAway @ FlatHome"))]
@@ -701,7 +700,7 @@ class TestScheduler(unittest.TestCase):
             send_stats_email(cfg, subj, "plain", html_body)
         mock_smtp.send_message.assert_called_once()
 
-    def test_sport_forecast_before_cutoff(self) -> None:
+    def test_sport_forecast_next_24h(self) -> None:
         matchups = [
             {"pinnfeed_sport": "basketball", "league": "NBA", "start_time_utc": "2027-01-01T21:00:00Z"},  # 00:00 MSK (02.01)
             {"pinnfeed_sport": "basketball", "league": "MBB", "start_time_utc": "2027-01-01T18:00:00Z"},  # 21:00 MSK (01.01)
@@ -715,7 +714,7 @@ class TestScheduler(unittest.TestCase):
             {"pinnfeed_sport": "baseball", "league": "MLB", "start_time_utc": "2027-01-02T12:00:00Z"},    # 15:00 MSK (02.01) -> > 24h away, excluded
         ]
         dt_morning = datetime(2027, 1, 1, 9, 55, tzinfo=MSK)
-        rows, cutoff = summarize_sports_before_cutoff(matchups, dt_morning, cutoff_hour_msk=3)
+        rows, cutoff = summarize_upcoming_sports(matchups, dt_morning, cutoff_hour_msk=3)
         self.assertEqual(cutoff, datetime(2027, 1, 2, 3, 0, tzinfo=MSK))
         # Ranked primarily by count_next_24h: basketball(3), hockey(3, 1 before 03:00), american-football(2)
         self.assertEqual([r["sport"] for r in rows], ["basketball", "hockey", "american-football"])
@@ -729,7 +728,7 @@ class TestScheduler(unittest.TestCase):
 
         # Late night at 01:30 MSK -> cutoff is SAME day 03:00 MSK
         dt_late = datetime(2027, 1, 2, 1, 30, tzinfo=MSK)
-        rows_late, cutoff_late = summarize_sports_before_cutoff(matchups, dt_late, cutoff_hour_msk=3)
+        rows_late, cutoff_late = summarize_upcoming_sports(matchups, dt_late, cutoff_hour_msk=3)
         self.assertEqual(cutoff_late, datetime(2027, 1, 2, 3, 0, tzinfo=MSK))
         self.assertEqual(rows_late[0]["sport"], "hockey")
         self.assertEqual(rows_late[0]["count_before_cutoff"], 0)

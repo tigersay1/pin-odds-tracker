@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import html
-import logging
 import smtplib
 import ssl
 from datetime import datetime, timedelta
@@ -13,8 +12,6 @@ from typing import Any, Dict, List, Optional
 from .config import MSK, AppConfig, parse_iso_utc
 from .metrics import EventMovement, format_spread
 from .stats import BucketStats, has_meaningful_move
-
-logger = logging.getLogger(__name__)
 
 
 def _sanitize_error(exc: Exception, secret: str) -> str:

@@ -33,7 +33,6 @@ class PinnFeedClient:
         self.timeout = int(timeout)
         self._last_request_ts = 0.0
         self.last_remaining: Optional[int] = None
-        self.last_limit: Optional[int] = None
 
     def _pace(self) -> None:
         elapsed = time.monotonic() - self._last_request_ts
@@ -59,9 +58,6 @@ class PinnFeedClient:
             rem = resp.headers.get("X-RateLimit-Remaining")
             if rem is not None and rem.isdigit():
                 self.last_remaining = int(rem)
-            lim = resp.headers.get("X-RateLimit-Limit")
-            if lim is not None and lim.isdigit():
-                self.last_limit = int(lim)
 
             if resp.status_code == 200:
                 return resp.json()

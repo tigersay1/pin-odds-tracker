@@ -9,7 +9,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.chainlink import fetch_active_matchups, summarize_sports_before_cutoff
+from src.chainlink import fetch_active_matchups, summarize_upcoming_sports
 from src.charts import build_text_summary, generate_report_charts, save_report_artifacts
 from src.config import (
     AppConfig,
@@ -467,7 +467,7 @@ def cmd_stats_email(config: AppConfig, force: bool = False, no_email: bool = Fal
             window_hours=config.chainlink_window_hours,
             apply_board_filter=config.apply_chainlink_board_filter,
         )
-        sport_forecast, cutoff_msk = summarize_sports_before_cutoff(
+        sport_forecast, cutoff_msk = summarize_upcoming_sports(
             cl_events, dt_msk, cutoff_hour_msk=config.night_start_hour_msk
         )
     except Exception as exc:
@@ -537,7 +537,7 @@ def cmd_stats_email(config: AppConfig, force: bool = False, no_email: bool = Fal
 
 
 def cmd_tick(config: AppConfig) -> int:
-    """Single stateless scheduler step (safe for Windows Task Scheduler every 5 minutes)."""
+    """Single stateless scheduler step (for GitHub Actions / cron-job.org or local scheduler)."""
     dt_msk = now_msk()
     now_iso = to_iso_utc(now_utc())
 

@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS report_log (
     sent_at_utc TEXT NOT NULL,
     report_slot TEXT NOT NULL UNIQUE,
     events_count INTEGER,
-    telegram_sent INTEGER,
+    email_sent INTEGER DEFAULT 0,
     report_dir TEXT
 );
 
@@ -389,8 +389,8 @@ class Database:
         ts = sent_at_utc or to_iso_utc(now_utc())
         self.conn.execute(
             """
-            INSERT INTO report_log (sent_at_utc, report_slot, events_count, telegram_sent, email_sent, report_dir)
-            VALUES (?, ?, ?, 0, ?, ?)
+            INSERT INTO report_log (sent_at_utc, report_slot, events_count, email_sent, report_dir)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(report_slot) DO UPDATE SET
                 sent_at_utc = excluded.sent_at_utc,
                 events_count = excluded.events_count,
