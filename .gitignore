@@ -1,5 +1,6 @@
 # Secrets & local configs
 key.txt
+tkn.txt
 config.json
 
 # Runtime state & outputs
