@@ -8,6 +8,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from .config import parse_iso_utc
 
 # Multi-word/token aliases (keys are normalized lowercase strings)
+SPORT_TEAM_ALIASES: Dict[Tuple[str, str], str] = {
+    ("basketball", "spurs"): "san antonio spurs",
+    ("soccer", "spurs"): "tottenham hotspur",
+    ("soccer", "c palace"): "crystal palace",
+}
+
 TEAM_ALIASES: Dict[str, str] = {
     "man utd": "manchester united",
     "man united": "manchester united",
@@ -35,7 +41,6 @@ TEAM_ALIASES: Dict[str, str] = {
     "st johns": "saint johns",
     "st mary s": "saint marys",
     "st marys": "saint marys",
-    "spurs": "san antonio spurs",
     "nottm forest": "nottingham forest",
     "wolves": "wolverhampton wanderers",
     "brighton": "brighton hove albion",
@@ -65,7 +70,9 @@ def normalize_name(name: str, sport: Optional[str] = None) -> str:
     s = re.sub(r"[^a-z0-9\s]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
 
-    if s in TEAM_ALIASES:
+    if sport and (sport, s) in SPORT_TEAM_ALIASES:
+        s = SPORT_TEAM_ALIASES[(sport, s)]
+    elif s in TEAM_ALIASES:
         s = TEAM_ALIASES[s]
 
     tokens = s.split()
@@ -81,7 +88,9 @@ def normalize_name(name: str, sport: Optional[str] = None) -> str:
             out.append(TOKEN_ALIASES.get(tok, tok))
 
     joined = " ".join(out)
-    if joined in TEAM_ALIASES:
+    if sport and (sport, joined) in SPORT_TEAM_ALIASES:
+        joined = SPORT_TEAM_ALIASES[(sport, joined)]
+    elif joined in TEAM_ALIASES:
         joined = TEAM_ALIASES[joined]
     return joined
 

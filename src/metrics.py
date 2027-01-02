@@ -97,6 +97,14 @@ def format_spread(value: Optional[float]) -> str:
     return "{:+.1f}".format(value)
 
 
+def format_market_tag(market_type: str, chainlink_spread: Optional[float]) -> str:
+    if market_type == "dnb":
+        return "Фора 0"
+    if market_type == "spread":
+        return "ATS {}".format(format_spread(chainlink_spread))
+    return "ML"
+
+
 def compute_event_movement(
     event_row: Dict[str, Any], snapshots: List[Dict[str, Any]]
 ) -> Optional[EventMovement]:

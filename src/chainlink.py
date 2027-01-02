@@ -105,6 +105,23 @@ def map_league_to_sport(league: str, image_url: Optional[str] = None) -> Optiona
     return None
 
 
+def _infer_soccer_score_spread(metadata: Dict[str, Any]) -> Optional[float]:
+    home_type = str(metadata.get("homeScoreType") or "").upper()
+    away_type = str(metadata.get("awayScoreType") or "").upper()
+    home_val = parse_float(metadata.get("homeScoreValue"))
+    away_val = parse_float(metadata.get("awayScoreValue"))
+
+    if home_type == "WIN_BY" and home_val is not None:
+        return -(home_val - 0.5)
+    if away_type == "WIN_BY" and away_val is not None:
+        return away_val - 0.5
+    if home_type == "WIN_OR_DRAW":
+        return 0.5
+    if away_type == "WIN_OR_DRAW":
+        return -0.5
+    return None
+
+
 def parse_matchup(raw: Dict[str, Any]) -> Dict[str, Any]:
     metadata = raw.get("metadata") or {}
     away_team = raw.get("awayTeam") or {}
@@ -112,15 +129,28 @@ def parse_matchup(raw: Dict[str, Any]) -> Dict[str, Any]:
 
     raw_type = str(raw.get("type") or "").upper()
     spread = parse_float(metadata.get("spread"))
-    if raw_type == "SPREAD" or (raw_type == "SOCCER_SCORE" and spread is not None):
-        market_type = "spread"
-    else:
-        market_type = "moneyline"
-
     start_ms = int(raw.get("startTime") or 0)
     start_dt = datetime.fromtimestamp(start_ms / 1000.0, tz=timezone.utc)
     league = str(raw.get("league") or "").upper()
     pinnfeed_sport = map_league_to_sport(league, away_team.get("image") or home_team.get("image"))
+
+    if raw_type == "SPREAD":
+        market_type = "spread"
+        final_spread = spread
+    elif raw_type == "SOCCER_SCORE":
+        inferred = _infer_soccer_score_spread(metadata)
+        final_spread = inferred if inferred is not None else spread
+        if final_spread is not None:
+            market_type = "spread"
+        else:
+            market_type = "dnb"
+            final_spread = 0.0
+    elif pinnfeed_sport == "soccer":
+        market_type = "dnb"
+        final_spread = 0.0
+    else:
+        market_type = "moneyline"
+        final_spread = spread
 
     return {
         "chainlink_id": str(raw["id"]),
@@ -134,7 +164,7 @@ def parse_matchup(raw: Dict[str, Any]) -> Dict[str, Any]:
         "away_short": str(away_team.get("shortName") or away_team.get("name") or "").strip(),
         "home_team": str(home_team.get("name") or "").strip(),
         "home_short": str(home_team.get("shortName") or home_team.get("name") or "").strip(),
-        "chainlink_spread": spread,
+        "chainlink_spread": final_spread,
         "start_time_utc": to_iso_utc(start_dt),
         "start_time_ms": start_ms,
         "status": str(raw.get("status") or ""),

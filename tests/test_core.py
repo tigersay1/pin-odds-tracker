@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from src.chainlink import summarize_upcoming_sports
+from src.chainlink import parse_matchup, summarize_upcoming_sports
 from src.charts import build_text_summary, generate_report_charts
 from src.config import MSK, AppConfig, is_in_report_window
 from src.db import Database
@@ -23,7 +23,7 @@ from src.mailer import (
     send_stats_email,
 )
 from src.matcher import match_chainlink_to_pinnfeed
-from src.metrics import compute_event_movement, sort_movements
+from src.metrics import compute_event_movement, format_market_tag, sort_movements
 from src.pinnfeed import extract_full_game_market
 from src.results import compute_winner_side
 from src.scheduler import (
@@ -749,6 +749,187 @@ class TestScheduler(unittest.TestCase):
             sport_forecast=rows, cutoff_msk=cutoff, in_plan_sports=["basketball", "hockey"],
         )
         self.assertIn("уже включены в PinnFeed", html_ok)
+
+
+class TestSoccerDnbAndSpreads(unittest.TestCase):
+    def test_parse_soccer_dnb_and_score_spread_inference(self) -> None:
+        base_ms = 1798902000000
+        dnb_raw = {
+            "id": "soc1",
+            "gameId": "soc1",
+            "league": "EPL",
+            "type": "SCORE",
+            "title": "Fulham @ Nottingham Forest",
+            "startTime": base_ms,
+            "status": "STATUS_SCHEDULED",
+            "awayTeam": {"name": "Fulham", "shortName": "Fulham"},
+            "homeTeam": {"name": "Nottingham Forest", "shortName": "Nottm Forest"},
+            "metadata": {"spread": -0.5},
+        }
+        ev_dnb = parse_matchup(dnb_raw)
+        self.assertEqual(ev_dnb["market_type"], "dnb")
+        self.assertEqual(ev_dnb["chainlink_spread"], 0.0)
+        self.assertEqual(format_market_tag(ev_dnb["market_type"], ev_dnb["chainlink_spread"]), "Фора 0")
+
+        liv_raw = {
+            "id": "soc2",
+            "gameId": "soc2",
+            "league": "EPL",
+            "type": "SOCCER_SCORE",
+            "title": "Coventry City @ Liverpool",
+            "startTime": base_ms,
+            "status": "STATUS_SCHEDULED",
+            "awayTeam": {"name": "Coventry City", "shortName": "Coventry"},
+            "homeTeam": {"name": "Liverpool", "shortName": "Liverpool"},
+            "metadata": {"homeScoreType": "WIN_BY", "homeScoreValue": 2, "awayScoreType": "WIN_DRAW_LOSE", "awayScoreValue": 1},
+        }
+        ev_liv = parse_matchup(liv_raw)
+        self.assertEqual(ev_liv["market_type"], "spread")
+        self.assertAlmostEqual(ev_liv["chainlink_spread"], -1.5)
+
+        away_win_by_2 = dict(liv_raw, metadata={"awayScoreType": "WIN_BY", "awayScoreValue": 2})
+        self.assertAlmostEqual(parse_matchup(away_win_by_2)["chainlink_spread"], 1.5)
+
+        home_wod = dict(liv_raw, metadata={"homeScoreType": "WIN_OR_DRAW"})
+        self.assertAlmostEqual(parse_matchup(home_wod)["chainlink_spread"], 0.5)
+
+    def test_extract_dnb_from_1x2_and_grading(self) -> None:
+        pf_ev = {
+            "id": 999,
+            "units": "Regular",
+            "special": None,
+            "live": False,
+            "markets": [
+                {
+                    "type": "moneyline",
+                    "period": 0,
+                    "main": True,
+                    "live": False,
+                    "margin": 0.03,
+                    "maxStake": 5000,
+                    "outcomes": [
+                        {"name": "home", "decimal": 1.90, "fairProb": 0.50},
+                        {"name": "draw", "decimal": 3.50, "fairProb": 0.25},
+                        {"name": "away", "decimal": 3.80, "fairProb": 0.25},
+                    ],
+                }
+            ],
+        }
+        dnb = extract_full_game_market(pf_ev, "dnb")
+        self.assertIsNotNone(dnb)
+        self.assertEqual(dnb["market_type"], "dnb")
+        self.assertEqual(dnb["pinnacle_line"], 0.0)
+        self.assertIsNone(dnb["draw_decimal"])
+        self.assertIsNone(dnb["draw_fair_prob"])
+        self.assertAlmostEqual(dnb["home_fair_prob"], 2.0 / 3.0, places=4)
+        self.assertAlmostEqual(dnb["away_fair_prob"], 1.0 / 3.0, places=4)
+        self.assertAlmostEqual(dnb["home_decimal"], 1.5, places=4)
+        self.assertAlmostEqual(dnb["away_decimal"], 3.0, places=4)
+
+        self.assertEqual(compute_winner_side("dnb", 1, 1, 0.0), "push")
+        self.assertEqual(compute_winner_side("dnb", 2, 1, 0.0), "home")
+        self.assertEqual(compute_winner_side("dnb", 0, 1, 0.0), "away")
+
+        # Verify chart renders cleanly for DNB with 'Фора 0'
+        ev_row = {
+            "chainlink_id": "soc1",
+            "league": "EPL",
+            "pinnfeed_sport": "soccer",
+            "market_type": "dnb",
+            "away_short": "Fulham",
+            "home_short": "Nottm Forest",
+            "title": "Fulham @ Nottingham Forest",
+            "chainlink_spread": 0.0,
+            "start_time_utc": "2027-01-02T15:00:00Z",
+            "start_time_ms": 1798902000000,
+        }
+        snaps = [
+            {"captured_at_utc": "2027-01-02T10:00:00Z", "market_type": "dnb", "pinnacle_line": 0.0, "chainlink_line": 0.0, "home_decimal": 1.60, "away_decimal": 2.67, "home_fair_prob": 0.625, "away_fair_prob": 0.375},
+            {"captured_at_utc": "2027-01-02T12:00:00Z", "market_type": "dnb", "pinnacle_line": 0.0, "chainlink_line": 0.0, "home_decimal": 1.50, "away_decimal": 3.00, "home_fair_prob": 0.667, "away_fair_prob": 0.333},
+        ]
+        mov = compute_event_movement(ev_row, snaps)
+        self.assertIsNotNone(mov)
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = generate_report_charts([mov], Path(tmp), charts_per_sheet=4, generated_at_msk=datetime.now(MSK))
+            self.assertTrue(paths[0].read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+            summary = build_text_summary([mov], datetime.now(MSK), ["soccer"])
+            self.assertIn("Фора 0", summary)
+
+    def test_spurs_alias_sport_aware(self) -> None:
+        pinn = {
+            "soccer": [
+                {
+                    "id": 10,
+                    "sport": "soccer",
+                    "home": "Manchester City",
+                    "away": "Tottenham Hotspur",
+                    "startTime": "2027-01-02T15:00:00Z",
+                    "units": "Regular",
+                    "special": None,
+                    "live": False,
+                },
+                {
+                    "id": 11,
+                    "sport": "soccer",
+                    "home": "Brentford",
+                    "away": "Crystal Palace",
+                    "startTime": "2027-01-02T15:00:00Z",
+                    "units": "Regular",
+                    "special": None,
+                    "live": False,
+                },
+            ],
+            "basketball": [
+                {
+                    "id": 20,
+                    "sport": "basketball",
+                    "home": "Charlotte Hornets",
+                    "away": "San Antonio Spurs",
+                    "startTime": "2027-01-02T23:00:00Z",
+                    "units": "Regular",
+                    "special": None,
+                    "live": False,
+                }
+            ],
+        }
+        soc_spurs = {
+            "pinnfeed_sport": "soccer",
+            "title": "Tottenham Hotspur @ Manchester City",
+            "away_short": "Spurs",
+            "away_team": "Spurs",
+            "home_short": "Man City",
+            "home_team": "Man City",
+            "start_time_utc": "2027-01-02T15:00:00Z",
+        }
+        res_soc = match_chainlink_to_pinnfeed(soc_spurs, pinn)
+        self.assertIsNotNone(res_soc)
+        self.assertEqual(res_soc[0]["id"], 10)
+
+        soc_cp = {
+            "pinnfeed_sport": "soccer",
+            "title": "Crystal Palace @ Brentford",
+            "away_short": "C Palace",
+            "away_team": "C Palace",
+            "home_short": "Brentford",
+            "home_team": "Brentford",
+            "start_time_utc": "2027-01-02T15:00:00Z",
+        }
+        res_cp = match_chainlink_to_pinnfeed(soc_cp, pinn)
+        self.assertIsNotNone(res_cp)
+        self.assertEqual(res_cp[0]["id"], 11)
+
+        nba_spurs = {
+            "pinnfeed_sport": "basketball",
+            "title": "Spurs @ Hornets",
+            "away_short": "Spurs",
+            "away_team": "Spurs",
+            "home_short": "Hornets",
+            "home_team": "Hornets",
+            "start_time_utc": "2027-01-02T23:00:00Z",
+        }
+        res_nba = match_chainlink_to_pinnfeed(nba_spurs, pinn)
+        self.assertIsNotNone(res_nba)
+        self.assertEqual(res_nba[0]["id"], 20)
 
 
 if __name__ == "__main__":

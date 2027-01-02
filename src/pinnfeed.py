@@ -141,12 +141,13 @@ def extract_full_game_market(
     if pinn_event.get("live"):
         return None
 
+    target_type = "moneyline" if market_type == "dnb" else market_type
     markets = pinn_event.get("markets") or []
     target = None
     for m in markets:
         if (
             int(m.get("period", -1)) == 0
-            and str(m.get("type") or "") == market_type
+            and str(m.get("type") or "") == target_type
             and m.get("main") is True
             and not m.get("live")
         ):
@@ -164,6 +165,38 @@ def extract_full_game_market(
 
     if "home" not in outcomes or "away" not in outcomes:
         return None
+
+    if market_type == "dnb":
+        p_home = outcomes["home"].get("fairProb")
+        p_away = outcomes["away"].get("fairProb")
+        if p_home is None or p_away is None:
+            d_home = outcomes["home"].get("decimal")
+            d_away = outcomes["away"].get("decimal")
+            if d_home is None or d_away is None or float(d_home) <= 0 or float(d_away) <= 0:
+                return None
+            p_home = 1.0 / float(d_home)
+            p_away = 1.0 / float(d_away)
+        else:
+            p_home = float(p_home)
+            p_away = float(p_away)
+            if p_home <= 0 or p_away <= 0:
+                return None
+        total = p_home + p_away
+        dnb_home_fp = p_home / total
+        dnb_away_fp = p_away / total
+        return {
+            "market_type": "dnb",
+            "pinnacle_line": 0.0,
+            "home_decimal": round(1.0 / dnb_home_fp, 4),
+            "away_decimal": round(1.0 / dnb_away_fp, 4),
+            "draw_decimal": None,
+            "home_fair_prob": round(dnb_home_fp, 5),
+            "away_fair_prob": round(dnb_away_fp, 5),
+            "draw_fair_prob": None,
+            "margin": float(target["margin"]) if target.get("margin") is not None else None,
+            "max_stake": float(target["maxStake"]) if target.get("maxStake") is not None else None,
+            "market_updated_at": target.get("updatedAt"),
+        }
 
     line = target.get("line")
     if line is None and market_type == "spread":

@@ -22,6 +22,13 @@ def compute_winner_side(
     away_score: int,
     chainlink_spread: Optional[float] = None,
 ) -> str:
+    if market_type == "dnb":
+        if home_score > away_score:
+            return "home"
+        if away_score > home_score:
+            return "away"
+        return "push"
+
     if market_type == "spread" and chainlink_spread is not None:
         adjusted = float(home_score) - float(away_score) + float(chainlink_spread)
         if adjusted > 1e-6:

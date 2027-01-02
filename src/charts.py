@@ -13,7 +13,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 
 from .config import MSK, parse_iso_utc
-from .metrics import EventMovement, format_spread
+from .metrics import EventMovement, format_market_tag, format_spread
 
 BG_COLOR = "#0f172a"
 PANEL_COLOR = "#1e293b"
@@ -216,11 +216,7 @@ def _plot_single_event(ax: Any, rank: int, mov: EventMovement) -> None:
 
     # Titles
     kick_msk = parse_iso_utc(mov.start_time_utc).astimezone(MSK).strftime("%d.%m %H:%M МСК")
-    mkt_tag = (
-        "ATS {}".format(format_spread(mov.chainlink_spread))
-        if mov.market_type == "spread"
-        else "ML"
-    )
+    mkt_tag = format_market_tag(mov.market_type, mov.chainlink_spread)
     title_line = "#{} [{}] {} @ {}   •   {}   •   {}".format(
         rank, mov.league, mov.away_label, mov.home_label, mkt_tag, kick_msk
     )
@@ -344,7 +340,7 @@ def build_text_summary(
 
     for rank, mov in enumerate(movements, start=1):
         kick = parse_iso_utc(mov.start_time_utc).astimezone(MSK).strftime("%d.%m %H:%M")
-        mkt = "ATS {}".format(format_spread(mov.chainlink_spread)) if mov.market_type == "spread" else "ML"
+        mkt = format_market_tag(mov.market_type, mov.chainlink_spread)
         lines.append(
             "{}. [{}] {} @ {} ({}, {}) — {}".format(
                 rank, mov.league, mov.away_label, mov.home_label, mkt, kick, mov.headline

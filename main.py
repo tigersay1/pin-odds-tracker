@@ -227,7 +227,12 @@ def cmd_poll(config: AppConfig) -> int:
                 if swapped:
                     home_dec, away_dec = mkt["away_decimal"], mkt["home_decimal"]
                     home_fp, away_fp = mkt["away_fair_prob"], mkt["home_fair_prob"]
-                    pin_line = (-mkt["pinnacle_line"]) if mkt["pinnacle_line"] is not None else None
+                    raw_line = mkt["pinnacle_line"]
+                    pin_line = (
+                        (0.0 if abs(raw_line) < 1e-9 else -raw_line)
+                        if raw_line is not None
+                        else None
+                    )
                 else:
                     home_dec, away_dec = mkt["home_decimal"], mkt["away_decimal"]
                     home_fp, away_fp = mkt["home_fair_prob"], mkt["away_fair_prob"]

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .config import MSK, AppConfig, parse_iso_utc
-from .metrics import EventMovement, format_spread
+from .metrics import EventMovement, format_market_tag, format_spread
 from .stats import BucketStats, has_meaningful_move
 
 
@@ -66,7 +66,7 @@ def build_html_report(
     rows_html: List[str] = []
     for rank, mov in enumerate(movements, start=1):
         kick = parse_iso_utc(mov.start_time_utc).astimezone(MSK).strftime("%d.%m %H:%M")
-        mkt = "ATS {}".format(format_spread(mov.chainlink_spread)) if mov.market_type == "spread" else "ML"
+        mkt = format_market_tag(mov.market_type, mov.chainlink_spread)
         if mov.spread_shifted:
             move_color = "#facc15"
         elif mov.best_dec_drop > 0.05:
@@ -433,7 +433,7 @@ def build_stats_html_report(
 
     recent_rows: List[str] = []
     for mov in recent_movements[:50]:
-        mkt = "ATS {}".format(format_spread(mov.chainlink_spread)) if mov.market_type == "spread" else "ML"
+        mkt = format_market_tag(mov.market_type, mov.chainlink_spread)
         score = (
             "{}:{}".format(mov.away_score, mov.home_score)
             if (mov.away_score is not None and mov.home_score is not None)
